@@ -1,0 +1,63 @@
+# Análisis y Reflexión: SPOJ QTREE (HLD vs Link-Cut Tree)
+
+## 1. Conversación con el LLM
+Prompt: Resuelve el problema qtree de spoj (https://www.spoj.com/problems/QTREE/) en C++: dado un arbol de hasta 10000 nodos con pesos en las aristas, soportar CHANGE i ti (cambiar el peso de la arista i) y QUERY a b (maximo peso en el camino entre a y b) para múltiples casos terminados en DONE.  importante: Ya tengo una solucion con Heavy-Light Decomposition (HLD) + segment tree. Necesito un enfoque algoritmico completamente distinto: resuelvelo usando un link-cut tree (lct) con splay trees (modelando las aristas como nodos auxiliares para poder usar make_root y split sin perder la correspondencia de pesos). Explica la complejidad temporal y espacial comparándola con HLD.
+respuesta: Hice la solución con link-cut tree en queryOnaTreeLCT.cpp. Tu versión HLD (queryOnaTree.cpp) quedó sin cambios. No hice commit.
+
+Pruebas: el ejemplo del enunciado da 1 y 3. En 2000 casos aleatorios (árboles aleatorios, camino, estrella y oruga, con n hasta 300) da lo mismo que un brute force y que tu HLD.
+
+Cómo funciona
+Aristas como nodos. Los nodos 1..n son los vértices; su valor es INT_MIN, así que no cuentan en el máximo. La arista i = (a,b) es el nodo n+i, con su peso, y en el LCT queda como el camino a — (n+i) — b.
+
+¿Por qué no guardar el peso en el hijo, como en tu HLD? make_root(x) invierte el camino raíz..x, así que cambia quién es padre y quién es hijo en esas aristas. Si el peso estuviera en el hijo, después de un make_root quedaría en el vértice equivocado. Como nodo propio, la arista conserva su peso aunque el árbol cambie de orientación.
+
+Operaciones (los árboles splay guardan el máximo del subárbol mx y una inversión pendiente rev):
+
+QUERY a b: makeRoot(a); access(b); splay(b);. El árbol splay de b queda con exactamente el camino a→b, y la respuesta es mx[b]. Si a == b se imprime 0, igual que en tu HLD.
+CHANGE i t: splay(n+i), se cambia el valor y se recalcula ese nodo. Basta con eso: al quedar como raíz de su splay, ningún otro máximo lo incluye (los punteros path-parent no suman a mx).
+Construcción: cada arista se agrega con link(e, a) y link(b, e).
+Complejidad: LCT vs HLD
+LCT (splay)	HLD + segment tree
+Construcción	O(n log n) amortizado (2(n−1) link)	O(n) (2 DFS + segment tree)
+QUERY	O(log n) amortizado	O(log² n) peor caso: O(log n) cadenas × O(log n) en el segment tree
+CHANGE	O(log n) amortizado	O(log n) peor caso
+Total por caso	O((n + q) log n) amortizado	O(n + q log² n)
+Espacio	O(n): 2n−1 nodos de tamaño fijo, sin listas de adyacencia	O(n): listas de adyacencia, arreglos de HLD y segment tree de 2n
+Por qué access es O(log n) amortizado: se combinan dos argumentos.
+
+Splay: cada splay cuesta O(log n) amortizado, por el análisis de potencial con Σ log(tamaño del subárbol).
+Heavy-light: el número de cambios de hijo preferido por access es O(log n) amortizado, porque las aristas livianas que se vuelven preferidas son a lo más log n por operación, y las pesadas se pagan con potencial.
+Juntos dan O(log n) amortizado por access. Como makeRoot, QUERY y CHANGE hacen un número constante de access y splay, también cuestan O(log n) amortizado.
+
+Comparación práctica:
+
+Asintóticamente el LCT gana en las consultas (log n contra log² n). Pero su cota es amortizada: una operación individual puede costar O(n). La de HLD es de peor caso.
+
+En constantes HLD gana con claridad. El LCT hace rotaciones, propaga inversiones y accede a memoria de forma dispersa; el segment tree iterativo usa un arreglo contiguo y le sirve mejor al caché. Medí ambos con 20 casos de n = 10000 y 10⁵ operaciones cada uno (los tiempos incluyen la lectura y escritura):
+
+Árbol	LCT	HLD
+Aleatorio	1.25 s	0.62 s
+Camino	1.22 s	0.49 s
+Profundo	1.75 s	0.58 s
+Las salidas fueron idénticas y la memoria anda en unos 4–5 MB en los dos.
+
+Qué aporta el LCT: soporta árboles dinámicos (link/cut en O(log n)), algo que HLD no puede hacer sin reconstruir todo. QTREE no lo necesita porque el árbol es fijo; por eso aquí HLD es la opción más práctica y el LCT es la más general.
+
+----------------------------------------------------
+
+## 2. Qué aprendí de la interacción con el LLM
+
+#a) Complejidad teorica vs. rendimiento real en hardware
+Aunque el Link-Cut Tree tiene una mejor cota asintótica en las consultas (O(log N) amortizado frente a O(log^2 N) de HLD), en las pruebas con N = 10,000 y 10^5 
+operaciones HLD resultó entre 2 y 3 veces más rápido (0.49s–0.62s contra 1.22s–1.75s). Aprendí que las constantes ocultas y la localidad de caché importan mucho:
+el Segment Tree iterativo recorre un arreglo contiguo en memoria, mientras que los Splay Trees hacen muchas rotaciones y accesos dispersos.
+
+#b) El impacto del diseño de la estructura en el modelado del problema
+En HLD el árbol es estático y enraizado, por lo que basta con guardar el peso de cada arista en su nodo hijo. 
+Al cambiar a Link-Cut Tree, la operacion `makeRoot` invierte la relación padre-hijo en el camino; eso obliga a 
+replantear el modelo y convertir cada arista en un nodo auxiliar (`a — arista — b`) para que los pesos no se pierdan 
+al reorientar el arbol.
+
+# c) Generalidad vs. especializacion
+El Link-Cut Tree resuelve una familia de problemas más general (árboles dinámicos con operaciones `link` y `cut`), 
+pero pagar ese costo extra no conviene cuando el árbol es estatico como en QTREE.
